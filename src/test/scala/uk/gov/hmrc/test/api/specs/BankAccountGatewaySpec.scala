@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,103 +14,88 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
+import play.api.libs.json.Json
 import uk.gov.hmrc.test.api.conf.TestConfiguration
-import uk.gov.hmrc.test.api.helpers.Endpoints
-import uk.gov.hmrc.test.api.models.response.risklist_response_codes.{ACCOUNT_NOT_ON_WATCH_LIST, ACCOUNT_ON_WATCH_LIST}
 import uk.gov.hmrc.test.api.testdata.ApiErrors.UNAUTHORISED
-import uk.gov.hmrc.test.api.testdata.BankAccounts.{RISKY_ACCOUNT, UNKNOWN_ACCOUNT}
+import uk.gov.hmrc.test.api.testdata.BankAccounts.RISKY_ACCOUNT
 
 class BankAccountGatewaySpec extends BaseSpec {
 
-  val bankAccountGatewayUserAgent = "bank-account-gateway"
-  val host: String                = TestConfiguration.url("bank-account-insights-proxy")
-  val checkAccountURL: String     = s"$host/${Endpoints.CHECK_INSIGHTS}"
+  Feature("[BAG-1] - Bank account gateway identifying headers") {
+    Scenario("[BAG.1.1] - Accept multiple User-Agent headers") {
+      Given("a watchlisted bank account and multiple allowed User-Agent headers")
 
-  Feature("Check the bank account gateway API") {
-
-    Scenario("Get risking information for an UNKNOWN bank account") {
-      Given("I want to see if we hold any risking information for an unknown bank account")
-
-      When("I use the check insights API via bank account gateway to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromGateway(UNKNOWN_ACCOUNT)
-
-      Then("I am given the relevant risking information")
-      assert(actual.riskScore == 0)
-      assert(actual.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-    }
-
-    Scenario("Get risking information for a bank account on the risk list using a single User-Agent header") {
-      Given("I want to see if we hold any risking information for a bank account using a single User-Agent header")
-
-      When("I use the check insights API via bank account gateway to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromGateway(RISKY_ACCOUNT)
-
-      Then("I am given the relevant risking information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
-    }
-
-    Scenario("Get risking information for a bank account on the risk list using multiple User-Agent headers") {
-      Given("I want to see if we hold any risking information for a bank account using multiple User-Agent headers")
-
-      When("I use the check insights API via bank account gateway to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromGatewayByUserAgents(RISKY_ACCOUNT)
-
-      Then("I am given the relevant risking information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
-    }
-
-    Scenario(
-      "Get risking information for a bank account on the risk list using multiple User-Agent values in one header"
-    ) {
-      Given(
-        "I want to see if we hold any risking information for a bank account using multiple User-Agent values in one header"
+      When("I check the bank account through the gateway")
+      val response = postBankAccountRequest(
+        checkInsightsEndpoint,
+        RISKY_ACCOUNT,
+        "User-Agent" -> "bank-account-gateway",
+        "User-Agent" -> TestConfiguration.userAgent
       )
 
-      When("I use the check insights API via bank account gateway to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromGatewayByUserAgents(RISKY_ACCOUNT)
-
-      Then("I am given the relevant risking information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
+      Then("the risk score is 100 with reason ACCOUNT_ON_WATCH_LIST")
+      validateBankAccountRiskResponse(response, 100, "ACCOUNT_ON_WATCH_LIST")
     }
 
-    Scenario("Get risking information for a bank account on the risk list using a single OriginatorId header") {
-      Given("I want to see if we hold any risking information for a bank account using a single OriginatorId header")
+    Scenario("[BAG.1.2] - Accept multiple User-Agent values in one header") {
+      Given("a watchlisted bank account and comma-separated allowed User-Agent values")
 
-      When("I use the check insights API via bank account gateway to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromGatewayByOriginatorId(RISKY_ACCOUNT)
+      When("I check the bank account through the gateway")
+      val response = postBankAccountRequest(
+        checkInsightsEndpoint,
+        RISKY_ACCOUNT,
+        "User-Agent" -> s"bank-account-gateway,${TestConfiguration.userAgent}"
+      )
 
-      Then("I am given the relevant risking information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
+      Then("the risk score is 100 with reason ACCOUNT_ON_WATCH_LIST")
+      validateBankAccountRiskResponse(response, 100, "ACCOUNT_ON_WATCH_LIST")
     }
 
-    Scenario(
-      "Try to get risking information for a bank account on the risk list without a User-Agent or originatorId header"
-    ) {
-      Given("I want to see if we hold any risking information for a bank account")
+    Scenario("[BAG.1.3] - Accept a valid OriginatorId header") {
+      Given("a watchlisted bank account and an allowed OriginatorId without an allowed User-Agent")
 
-      When("I use the bank account check insights API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseInvalidResponseFromBankAccountGateway(RISKY_ACCOUNT)
+      When("I check the bank account through the gateway")
+      val response = postBankAccountRequest(
+        checkInsightsEndpoint,
+        RISKY_ACCOUNT,
+        "OriginatorId" -> "bank-account-gateway"
+      )
 
-      Then("My query is rejected")
-      assert(actual.code == 403)
-      assert(actual.description.contains(UNAUTHORISED))
+      Then("the risk score is 100 with reason ACCOUNT_ON_WATCH_LIST")
+      validateBankAccountRiskResponse(response, 100, "ACCOUNT_ON_WATCH_LIST")
     }
 
-    Scenario("Try to get risking information for a bank account on the risk list by using invalid originatorId") {
-      Given("I want to see if we hold any risking information for a bank account")
+    Scenario("[BAG.1.4] - Reject a request without allowed identifying headers") {
+      Given("a watchlisted bank account without an allowed User-Agent or OriginatorId")
 
-      When("I use the bank account check insights API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseInvalidResponseFromBankAccountGatewayByInvalidHeader(RISKY_ACCOUNT)
+      When("I check the bank account through the gateway")
+      val response = postBankAccountRequest(checkInsightsEndpoint, RISKY_ACCOUNT)
 
-      Then("My query is rejected")
-      assert(actual.code == 403)
-      assert(actual.description.contains(UNAUTHORISED))
+      Then("a 403 HTTP response is returned")
+      assert(response.status == 403)
+      val json = Json.parse(response.body)
+      assert((json \ "code").asOpt[Int].contains(403))
+      assert((json \ "description").asOpt[String].exists(_.contains(UNAUTHORISED)))
+    }
+
+    Scenario("[BAG.1.5] - Reject an invalid OriginatorId header") {
+      Given("a watchlisted bank account and an invalid OriginatorId")
+
+      When("I check the bank account through the gateway")
+      val response = postBankAccountRequest(
+        checkInsightsEndpoint,
+        RISKY_ACCOUNT,
+        "OriginatorId" -> "invalid-originator"
+      )
+
+      Then("a 403 HTTP response is returned")
+      assert(response.status == 403)
+      val json = Json.parse(response.body)
+      assert((json \ "code").asOpt[Int].contains(403))
+      assert((json \ "description").asOpt[String].exists(_.contains(UNAUTHORISED)))
+      assert((json \ "description").asOpt[String].exists(_.contains("invalid-originator")))
     }
   }
 }

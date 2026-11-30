@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,138 +14,80 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
-import com.github.tomakehurst.wiremock.client.WireMock.{matchingJsonPath, postRequestedFor, urlEqualTo, verify}
 import play.api.libs.json.Json
-import uk.gov.hmrc.test.api.conf.TestConfiguration
-import uk.gov.hmrc.test.api.models.response.BankAccountIpp.{Attribute, BankAccountIppResponse}
-import uk.gov.hmrc.test.api.models.response.BankAccountIpp.BankAccountIppResponse.Implicits._
-import uk.gov.hmrc.test.api.models.response.risklist_response_codes.{ACCOUNT_NOT_ON_WATCH_LIST, ACCOUNT_ON_WATCH_LIST}
+import uk.gov.hmrc.test.api.testdata.AccountRelationships.{RISKY_ACCOUNT_RELATIONSHIPS, UNKNOWN_ACCOUNT_RELATIONSHIPS}
 import uk.gov.hmrc.test.api.testdata.BankAccounts.{RISKY_ACCOUNT, RISKY_ACCOUNT_NOT_IN_IPP, UNKNOWN_ACCOUNT}
-
-import scala.concurrent.duration.DurationInt
 
 class BankAccountIppDirectSpec extends BaseSpec with WireMockTrait {
 
-  val expectedRiskyAccountAttribute         = "paye_ref"
-  val expectedUnKnownAccountAttribute       = "ct_utr"
-  val expectedRiskyAccountAttributeValues   =
-    "{\"value\": \"AB1324578721\",\"numOfOccurrences\": 4,\"lastSeen\": \"2023-01-10T12:35:00.830Z\"}"
-  val expectedUnKnownAccountAttributeValues =
-    "{\"value\": \"AB1324578722\",\"numOfOccurrences\": 3,\"lastSeen\": \"2023-01-10T12:35:00.404Z\"}"
+  val checkAccountDirectURL: String = s"$ippDirectUrl/ipp"
+  val authHeader: String            = "Basic YmFuay1hY2NvdW50LWluc2lnaHRzLXByb3h5OmxvY2FsLXRlc3QtdG9rZW4="
+  val requestHeaders                = Seq(
+    "Content-Type"  -> "application/json",
+    "User-Agent"    -> "allowed-test-hmrc-service",
+    "Authorization" -> authHeader
+  )
 
-  val expectedRiskyAccountRelationshipsString =
-    s"""
-      |{
-      |        "attribute": "$expectedRiskyAccountAttribute",
-      |        "count": 1,
-      |        "attributeValues": [
-      |           $expectedRiskyAccountAttributeValues
-      |        ]
-      |      }
-      |""".stripMargin
+  val ACCOUNT_ON_WATCH_LIST     = "ACCOUNT_ON_WATCH_LIST"
+  val ACCOUNT_NOT_ON_WATCH_LIST = "ACCOUNT_NOT_ON_WATCH_LIST"
 
-  val expectedUnknownAccountRelationshipsString =
-    s"""
-      |{
-      |        "attribute": "$expectedUnKnownAccountAttribute",
-      |        "count": 1,
-      |        "attributeValues": [
-      |           $expectedUnKnownAccountAttributeValues
-      |        ]
-      |      }
-      |""".stripMargin
+  val expectedRiskyAccountRelationships   = Seq(Json.parse(RISKY_ACCOUNT_RELATIONSHIPS))
+  val expectedUnknownAccountRelationships = Seq(Json.parse(UNKNOWN_ACCOUNT_RELATIONSHIPS))
 
-  val expectedRiskyAccountRelationships   = Seq(Json.parse(expectedRiskyAccountRelationshipsString).as[Attribute])
-  val expectedUnknownAccountRelationships = Seq(Json.parse(expectedUnknownAccountRelationshipsString).as[Attribute])
+  Feature("[IPP-2] - Check the bank account IPP API directly") {
 
-  Feature("Check the bank account IPP API directly") {
-
-    Scenario("Get IPP and risk information for a bank account on the risk list") {
+    Scenario("[IPP.2.1] - Get IPP and risk information for a bank account on the risk list") {
       Given("I want to see if we hold any risk and IPP information for a bank account")
 
       When("I use the IPP API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountResponseFromIpp(RISKY_ACCOUNT)
 
       Then("I am given the relevant risk and IPP information")
-      assert(actual.insights.risk.riskScore == 100)
-      assert(actual.insights.risk.reason == ACCOUNT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == expectedRiskyAccountRelationships)
-
-      verifyIppAudit(
-        actual,
-        TestConfiguration,
-        RISKY_ACCOUNT.sortCode,
-        RISKY_ACCOUNT.accountNumber,
-        expectedRiskyAccountAttribute,
-        expectedRiskyAccountAttributeValues
+      val actual = validateIppResponse(
+        checkAccountDirectURL,
+        RISKY_ACCOUNT,
+        100,
+        ACCOUNT_ON_WATCH_LIST,
+        expectedRiskyAccountRelationships,
+        requestHeaders *
       )
+      verifyIppAudit(actual, RISKY_ACCOUNT)
     }
 
-    Scenario("Get IPP information for an UNKNOWN bank account which exists in IPP") {
+    Scenario("[IPP.2.2] - Get IPP information for an UNKNOWN bank account which exists in IPP") {
       Given("I want to see if we hold any IPP information for an unknown bank account")
 
       When("I use the check IPP API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountResponseFromIpp(UNKNOWN_ACCOUNT)
 
       Then("I am given the relevant IPP and risk information")
-      assert(actual.insights.risk.riskScore == 0)
-      assert(actual.insights.risk.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == expectedUnknownAccountRelationships)
-
-      verifyIppAudit(
-        actual,
-        TestConfiguration,
-        UNKNOWN_ACCOUNT.sortCode,
-        UNKNOWN_ACCOUNT.accountNumber,
-        expectedUnKnownAccountAttribute,
-        expectedUnKnownAccountAttributeValues
+      val actual = validateIppResponse(
+        checkAccountDirectURL,
+        UNKNOWN_ACCOUNT,
+        0,
+        ACCOUNT_NOT_ON_WATCH_LIST,
+        expectedUnknownAccountRelationships,
+        requestHeaders *
       )
+      verifyIppAudit(actual, UNKNOWN_ACCOUNT)
     }
 
-    Scenario("Get risk information for a bank account on the risk list but doesn't exist in the IPP") {
+    Scenario("[IPP.2.3] - Get risk information for a bank account on the risk list but doesn't exist in the IPP") {
       Given(
         "I want to see if we hold any risk information for bank account on the risk list but doesn't exist in the IPP"
       )
 
       When("I use the IPP API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountResponseFromIpp(RISKY_ACCOUNT_NOT_IN_IPP)
 
       Then("I am given the relevant risk information only")
-      assert(actual.insights.risk.riskScore == 100)
-      assert(actual.insights.risk.reason == ACCOUNT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == Seq.empty)
+      validateIppResponse(
+        checkAccountDirectURL,
+        RISKY_ACCOUNT_NOT_IN_IPP,
+        100,
+        ACCOUNT_ON_WATCH_LIST,
+        Seq.empty,
+        requestHeaders *
+      )
     }
   }
-
-  private def verifyIppAudit(
-    actual: BankAccountIppResponse,
-    testConfiguration: TestConfiguration.type,
-    sortCode: String,
-    accountNumber: String,
-    expectedAttribute: String,
-    expectedAttributeValues: String
-  ): Unit =
-    verify(
-      delayedFunction(1.seconds)(
-        postRequestedFor(urlEqualTo("/write/audit"))
-          .withRequestBody(
-            matchingJsonPath(
-              "$[?(" +
-                s"@.auditSource == '${testConfiguration.expectedServiceName}'" +
-                "&& @.auditType == 'BankAccountInsightsLookup'" +
-                s"&& @.detail.sortCode == '$sortCode'" +
-                s"&& @.detail.accountNumber == '$accountNumber'" +
-                s"&& @.detail.userAgent == '${testConfiguration.userAgent}'" +
-                s"&& @.detail.insights.risk.riskScore == '${actual.insights.risk.riskScore}'" +
-                s"&& @.detail.insights.risk.reason == '${actual.insights.risk.reason}'" +
-                s"&& @.detail.insights.relationships[0].attribute == '$expectedAttribute'" +
-                s"&& @.detail.insights.relationships[0].count == 1" +
-                s"&& @.detail.insights.relationships[0].attributeValues[0] == $expectedAttributeValues" +
-                ")]"
-            )
-          )
-      )
-    )
 }

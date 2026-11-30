@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2025 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,31 +14,55 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.client
+package uk.gov.hmrc.api.client
 
 import play.api.libs.json.Json
 import play.api.libs.ws.JsonBodyWritables.writeableOf_JsValue
 import play.api.libs.ws.StandaloneWSResponse
+import uk.gov.hmrc.api.conf.TestEnvironment
+import uk.gov.hmrc.api.utils.Logging
 import uk.gov.hmrc.apitestrunner.http.HttpClient
 
-import scala.concurrent.duration.DurationInt
-import scala.concurrent.{Await, Future}
+import scala.concurrent.Future
 
-trait HttpClientHelper extends HttpClient {
+trait HttpClientHelper extends HttpClient with Logging {
 
-  private def await[T](f: => Future[T]): T = Await.result(f, 10.seconds)
-
-  def get(url: String, headers: (String, String)*): StandaloneWSResponse =
-    await(
-      mkRequest(url)
-        .withHttpHeaders(headers: _*)
-        .get()
+  val baseUrl: String                = TestEnvironment.url("bank-account-gateway")
+  val graphDatabaseUrl: String       = TestEnvironment.url("cip-risk")
+  val ippDirectUrl: String           = TestEnvironment.url("bank-account-insights")
+  val ippProxyUrl: String            = TestEnvironment.url("bank-account-insights-proxy")
+  def headers: Seq[(String, String)] =
+    Seq(
+      "X-Correlation-ID" -> "acceptance-tests"
     )
 
-  def post(url: String, body: String, headers: (String, String)*): StandaloneWSResponse =
-    await(
-      mkRequest(url)
-        .withHttpHeaders(headers: _*)
-        .post(Json.parse(body))
-    )
+  def get(url: String, headers: (String, String)*): Future[StandaloneWSResponse] = {
+    val allHeaders = this.headers ++ headers
+    mkRequest(url)
+      .withHttpHeaders(allHeaders: _*)
+      .withBody(Json.parse("{}"))
+      .get()
+  }
+
+  def delete(url: String, headers: (String, String)*): Future[StandaloneWSResponse] = {
+    val allHeaders = this.headers ++ headers
+    mkRequest(url)
+      .withHttpHeaders(allHeaders: _*)
+      .withBody(Json.parse("""{}"""))
+      .delete()
+  }
+
+  def post(url: String, body: String, headers: (String, String)*): Future[StandaloneWSResponse] = {
+    val allHeaders = this.headers ++ headers
+    mkRequest(url)
+      .withHttpHeaders(allHeaders: _*)
+      .post(Json.parse(body))
+  }
+
+  def invalidPostRequest(url: String, body: String, headers: (String, String)*): Future[StandaloneWSResponse] = {
+    val allHeaders = this.headers ++ headers
+    mkRequest(url)
+      .withHttpHeaders(allHeaders: _*)
+      .post(Json.parse(body))
+  }
 }

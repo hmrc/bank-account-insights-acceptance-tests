@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,175 +14,144 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
 import com.fasterxml.jackson.annotation.JsonInclude.Include
 import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
-import io.swagger.v3.oas.models.Operation
+import io.swagger.v3.oas.models.{OpenAPI, Operation}
 import io.swagger.v3.oas.models.media.MediaType
 import io.swagger.v3.parser.OpenAPIV3Parser
 import io.swagger.v3.parser.core.models.ParseOptions
 import org.openapi4j.schema.validator.ValidationData
 import org.openapi4j.schema.validator.v3.SchemaValidator
-import org.scalatest.AppendedClues.convertToClueful
-import org.scalatest.matchers.should.Matchers.*
-import org.scalatest.wordspec.AnyWordSpec
-import uk.gov.hmrc.test.api.client.HttpClientHelper
 import uk.gov.hmrc.test.api.conf.TestConfiguration
 
-import scala.jdk.StreamConverters.*
+import scala.concurrent.Await
+import scala.concurrent.duration.DurationInt
+import scala.jdk.CollectionConverters.*
 
-class SwaggerSpecs extends AnyWordSpec with SwaggerSpec {
-  val gatewayHost: String = TestConfiguration.url("bank-account-gateway")
-  val proxyHost: String   = TestConfiguration.url("bank-account-insights-proxy")
+class SwaggerSpecs extends BaseSpec {
 
-  "Api platform swagger specification" should behave.like(
-    validOpenApiSpecAt(
-      gatewayHost,
-      "/api/conf/1.0/application.yaml",
-      excludePaths = Seq("/verify/personal", "/verify/business")
-    )
-  )
-
-  "IPP swagger specification" should behave.like(validOpenApiSpecAt(proxyHost, "/test-only/open-api/ipp"))
-}
-
-trait SwaggerSpec {
-  this: AnyWordSpec =>
-
-  val parseOptions = new ParseOptions()
+  private val mapper          = new ObjectMapper().setDefaultPropertyInclusion(Include.NON_NULL)
+  private val applicationJson = "application/json"
+  private val parseOptions    = new ParseOptions()
   parseOptions.setResolve(true)
   parseOptions.setResolveFully(true)
 
-  val mapper = new ObjectMapper()
-  mapper.setDefaultPropertyInclusion(Include.NON_NULL)
+  private val specifications = Seq(
+    ("gateway", TestConfiguration.url("bank-account-gateway"), "/api/conf/1.0/application.yaml"),
+    ("IPP", ippProxyUrl, "/test-only/open-api/ipp")
+  )
 
-  val applicationJson = "application/json"
-  val client          = new HttpClientHelper() {}
+  specifications.foreach { case (name, host, documentPath) =>
+    Feature(s"Validate the $name OpenAPI specification") {
+      Scenario(s"Parse the $name OpenAPI specification without errors") {
+        Given(s"the $name service exposes its OpenAPI document")
 
-  def validOpenApiSpecAt(
-    host: String,
-    openApiUrl: String,
-    excludePaths: Seq[String] = Seq(),
-    userAgent: String = "allowed-test-hmrc-service"
-  ): Unit = {
+        When("I parse and resolve the document")
+        val result = new OpenAPIV3Parser().readLocation(s"$host$documentPath", null, parseOptions)
 
-    "should parse" in {
-      val result = new OpenAPIV3Parser().readLocation(s"$host$openApiUrl", null, parseOptions)
-      result.getMessages.size() shouldBe 0 withClue result.getMessages
-    }
-
-    "should contain valid examples" when {
-      val openApi = new OpenAPIV3Parser().read(s"$host$openApiUrl", null, parseOptions)
-
-      openApi.getPaths.forEach {
-        case (path, p) if !excludePaths.contains(path) =>
-          val verbs = Option(p.getGet).map("GET" -> _) ++ Option(p.getPost).map("POST" -> _)
-          verbs.foreach { case (verb, r) =>
-            val request         = r.getRequestBody.getContent.get(applicationJson)
-            val requestExamples = getExamples(request)
-
-            s"$path $verb request examples" in {
-              val json      = mapper.writeValueAsString(request.getSchema)
-              val validator = new SchemaValidator(null, mapper.readTree(json))
-
-              assume(requestExamples.nonEmpty) withClue "No examples were found for this request"
-              requestExamples.foreach { e =>
-                val vd = new ValidationData()
-                validator.validate(e.asInstanceOf[JsonNode], vd)
-
-                vd.isValid shouldBe true withClue vd.results()
-              }
-            }
-
-            val responses = getResponses(r)
-            responses.collect { case (statusCode, Some(mediaType)) =>
-              s"$path $verb $statusCode response examples" in {
-                val json      = mapper.writeValueAsString(mediaType.getSchema)
-                val validator = new SchemaValidator(null, mapper.readTree(json))
-
-                val examples = getExamples(mediaType)
-                assume(requestExamples.nonEmpty) withClue "No examples were found for this response"
-
-                examples.foreach { e =>
-                  val vd = new ValidationData()
-                  validator.validate(e.asInstanceOf[JsonNode], vd)
-
-                  vd.isValid shouldBe true withClue vd.results()
-                }
-              }
-            }
-          }
-
-        case _ =>
+        Then("the document is valid")
+        assert(result.getMessages.isEmpty, result.getMessages.toString)
+        assert(result.getOpenAPI != null)
       }
-    }
 
-    "should elicit valid responses from the service" when {
-      val openApi = new OpenAPIV3Parser().read(s"$host$openApiUrl", null, parseOptions)
+      Scenario(s"Validate the $name request and response examples against their schemas") {
+        Given(s"the $name OpenAPI specification")
+        val openApi = readSpecification(s"$host$documentPath")
 
-      openApi.getPaths.forEach {
-        case (path, p) if !excludePaths.contains(path) =>
-          val verbs = Option(p.getGet).map("GET" -> _) ++ Option(p.getPost).map("POST" -> _)
-
-          val requests = verbs.map { case (verb, r) =>
-            val request   = r.getRequestBody.getContent.get(applicationJson)
-            val responses = getResponses(r)
-
-            verb -> (request, responses)
+        When("I validate the documented JSON examples")
+        operations(openApi).foreach { case (path, verb, operation) =>
+          withClue(s"$verb $path request examples: ") {
+            val request         = requestMediaType(operation)
+            val requestExamples = examples(request)
+            assert(requestExamples.nonEmpty)
+            requestExamples.foreach(validateExample(request, _))
           }
-
-          requests.foreach { case (verb, (request, responses)) =>
-            val examples = getExamples(request)
-            if (examples.isEmpty) {
-              s"$verb $path (no examples found)" in {
-                assume(examples.nonEmpty) withClue "No examples were found for this request"
+          operation.getResponses.asScala.foreach { case (status, response) =>
+            Option(response.getContent).flatMap(content => Option(content.get(applicationJson))).foreach { mediaType =>
+              withClue(s"$verb $path $status response examples: ") {
+                val responseExamples = examples(mediaType)
+                assert(responseExamples.nonEmpty)
+                responseExamples.foreach(validateExample(mediaType, _))
               }
             }
+          }
+        }
 
-            examples.foreach { e =>
-              val headers  = Seq("Content-Type" -> applicationJson, "User-Agent" -> userAgent)
-              val response = verb match {
-                case "GET"  => client.get(s"$host$path", headers: _*)
+        Then("all examples match their declared schemas")
+      }
+
+      Scenario(s"Validate live $name responses for the documented request examples") {
+        Given(s"the $name OpenAPI specification and running services")
+        val openApi = readSpecification(s"$host$documentPath")
+
+        When("I send each documented request example")
+        operations(openApi).foreach { case (path, verb, operation) =>
+          val requestExamples = examples(requestMediaType(operation))
+          assert(requestExamples.nonEmpty, s"No request examples for $verb $path")
+          requestExamples.foreach { example =>
+            withClue(s"$verb $path: ") {
+              val headers            = Seq("Content-Type" -> applicationJson, "User-Agent" -> TestConfiguration.userAgent)
+              val response           = verb match {
+                case "GET"  => Await.result(get(s"$host$path", headers *), 10.seconds)
                 case "POST" =>
-                  client.post(s"$host$path", mapper.writeValueAsString(e.asInstanceOf[JsonNode]), headers: _*)
+                  Await.result(post(s"$host$path", mapper.writeValueAsString(example), headers *), 10.seconds)
               }
-
-              Option(responses(response.status.toString)).collect { case Some(r) =>
-                s"$verb $path - ${response.status}" in {
-                  val json      = mapper.writeValueAsString(r.getSchema)
-                  val validator = new SchemaValidator(null, mapper.readTree(json))
-
-                  val vd = new ValidationData()
-                  validator.validate(mapper.readTree(response.body), vd)
-
-                  vd.isValid shouldBe true withClue vd.results()
-                }
-              }
+              val documentedResponse = Option(operation.getResponses.get(response.status.toString))
+              assert(documentedResponse.isDefined, s"Undocumented status ${response.status}: ${response.body}")
+              val mediaType          =
+                Option(documentedResponse.get.getContent).flatMap(content => Option(content.get(applicationJson)))
+              assert(mediaType.isDefined, s"No JSON response schema for status ${response.status}")
+              validateExample(mediaType.get, mapper.readTree(response.body))
             }
           }
+        }
 
-        case _ =>
+        Then("every response matches its documented status and schema")
       }
     }
   }
 
-  private def getResponses(r: Operation) =
-    r.getResponses
-      .entrySet()
-      .stream()
-      .map { e =>
-        e.getKey -> Option(e.getValue.getContent).map(_.get(applicationJson))
+  private def readSpecification(url: String): OpenAPI = {
+    val result = new OpenAPIV3Parser().readLocation(url, null, parseOptions)
+    assert(result.getMessages.isEmpty, result.getMessages.toString)
+    assert(result.getOpenAPI != null)
+    result.getOpenAPI
+  }
+
+  private def operations(openApi: OpenAPI): Seq[(String, String, Operation)] = {
+    val result = openApi.getPaths.asScala.toSeq
+      .filterNot { case (path, _) => Set("/verify/personal", "/verify/business").contains(path) }
+      .flatMap { case (path, item) =>
+        Option(item.getGet).map(operation => (path, "GET", operation)).toSeq ++
+          Option(item.getPost).map(operation => (path, "POST", operation)).toSeq
       }
-      .toScala(Map)
+    assert(result.nonEmpty, "No supported API operations found in the specification")
+    result
+  }
 
-  def getExamples(request: MediaType) = {
-    val requestExample  = Option(request.getExample)
-    val requestExamples =
-      Option(request.getExamples).map(_.values().stream().toScala(Seq)).getOrElse(Seq()).map(_.getValue)
-    val schemaExample   = Option(request.getSchema.getExample)
-    val schemaExamples  = Option(request.getSchema.getExamples).map(_.stream().toScala(Seq)).getOrElse(Seq())
+  private def requestMediaType(operation: Operation): MediaType = {
+    val mediaType = Option(operation.getRequestBody)
+      .flatMap(body => Option(body.getContent))
+      .flatMap(content => Option(content.get(applicationJson)))
+    assert(mediaType.isDefined, "Missing JSON request schema")
+    mediaType.get
+  }
 
-    requestExample ++ requestExamples ++ schemaExample ++ schemaExamples
+  private def examples(mediaType: MediaType): Seq[JsonNode] = {
+    val values = Option(mediaType.getExample).toSeq ++
+      Option(mediaType.getExamples).toSeq.flatMap(_.values().asScala).map(_.getValue) ++
+      Option(mediaType.getSchema.getExample).toSeq ++
+      Option(mediaType.getSchema.getExamples).toSeq.flatMap(_.asScala)
+    values.map(value => mapper.readTree(mapper.writeValueAsString(value)))
+  }
+
+  private def validateExample(mediaType: MediaType, example: JsonNode): Unit = {
+    val schema     = mapper.readTree(mapper.writeValueAsString(mediaType.getSchema))
+    val validator  = new SchemaValidator(null, schema)
+    val validation = new ValidationData()
+    validator.validate(example, validation)
+    assert(validation.isValid, validation.results().toString)
   }
 }

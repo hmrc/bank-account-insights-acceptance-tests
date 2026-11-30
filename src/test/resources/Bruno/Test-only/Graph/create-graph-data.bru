@@ -1,0 +1,41 @@
+meta {
+  name: graph data
+  type: http
+  seq: 3
+}
+
+post {
+  url: http://localhost:9131/test-only/str/vertex-data
+  body: json
+  auth: inherit
+}
+
+headers {
+  User-Agent: bank-account-insights-acceptance-tests
+  X-Correlation-ID: acceptance-tests
+}
+
+body:json {
+  {
+    "randomEntriesToGenerate": 0,
+    "batchInsertSize": 1000,
+    "vertexRecords": [{
+      "vertexId": 1,
+      "attributeId": "830828-31857475",
+      "data": "{}",
+      "vertexType": "bank_account",
+      "hopsToClosestRisky": 0
+    }, {
+      "vertexId": 2,
+      "attributeId": "526826-86777452",
+      "data": "{}",
+      "vertexType": "bank_account",
+      "hopsToClosestRisky": 0
+    }]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

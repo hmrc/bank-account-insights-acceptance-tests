@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,70 +14,35 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
-import com.github.tomakehurst.wiremock.client.WireMock.{matchingJsonPath, postRequestedFor, urlEqualTo, verify}
-import uk.gov.hmrc.test.api.conf.TestConfiguration
-import uk.gov.hmrc.test.api.models.response.BankAccountInsightsResponse
-import uk.gov.hmrc.test.api.models.response.risklist_response_codes.{ACCOUNT_NOT_ON_WATCH_LIST, ACCOUNT_ON_WATCH_LIST}
 import uk.gov.hmrc.test.api.testdata.BankAccounts.{RISKY_ACCOUNT, UNKNOWN_ACCOUNT}
-
-import scala.concurrent.duration.DurationInt
 
 class BankAccountInsightsDirectSpec extends BaseSpec with WireMockTrait {
 
-  Feature("Check the bank account insights API directly") {
+  val checkAccountURL = s"$ippDirectUrl/check/insights"
 
-    Scenario("Get risk information for a bank account on the risk list") {
-      Given("I want to see if we hold any risk information for a bank account")
+  Feature("[BAID-1] - Check the bank account insights API directly") {
+    Scenario("[BAID.1.1] - Get risk information and an audit event for a watchlisted bank account") {
+      Given("a bank account that is on the watchlist")
 
-      When("I use the check insights API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromInsightsDirect(RISKY_ACCOUNT)
+      When("I use the direct check insights API")
+      val response = postBankAccountRequest(checkAccountURL, RISKY_ACCOUNT, directRequestHeaders *)
 
-      Then("I am given the relevant risk information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
-
-      verifyAudit(actual, TestConfiguration, RISKY_ACCOUNT.accountNumber, RISKY_ACCOUNT.sortCode)
+      Then("the risk score is 100 with reason ACCOUNT_ON_WATCH_LIST and the lookup is audited")
+      val actual = validateBankAccountRiskResponse(response, 100, "ACCOUNT_ON_WATCH_LIST")
+      verifyInsightsAudit(actual, RISKY_ACCOUNT)
     }
 
-    Scenario("Get risk information for an UNKNOWN bank account") {
-      Given("I want to see if we hold any risk information for a bank account")
+    Scenario("[BAID.1.2] - Get risk information and an audit event for an unknown bank account") {
+      Given("a bank account that is not on the watchlist")
 
-      When("I use the check insights API to see what information we hold")
-      val actual = bankAccountCheckHelper.parseValidBankAccountCheckResponseFromInsightsDirect(UNKNOWN_ACCOUNT)
+      When("I use the direct check insights API")
+      val response = postBankAccountRequest(checkAccountURL, UNKNOWN_ACCOUNT, directRequestHeaders *)
 
-      Then("I am given the relevant risk information")
-      assert(actual.riskScore == 0)
-      assert(actual.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-
-      verifyAudit(actual, TestConfiguration, UNKNOWN_ACCOUNT.accountNumber, UNKNOWN_ACCOUNT.sortCode)
+      Then("the risk score is 0 with reason ACCOUNT_NOT_ON_WATCH_LIST and the lookup is audited")
+      val actual = validateBankAccountRiskResponse(response, 0, "ACCOUNT_NOT_ON_WATCH_LIST")
+      verifyInsightsAudit(actual, UNKNOWN_ACCOUNT)
     }
   }
-
-  private def verifyAudit(
-    actual: BankAccountInsightsResponse,
-    testConfiguration: TestConfiguration.type,
-    accountNumber: String,
-    sortCode: String
-  ): Unit =
-    verify(
-      delayedFunction(1.seconds)(
-        postRequestedFor(urlEqualTo("/write/audit"))
-          .withRequestBody(
-            matchingJsonPath(
-              "$[?(" +
-                s"@.auditSource == '${testConfiguration.expectedServiceName}'" +
-                "&& @.auditType == 'BankAccountInsightsLookup'" +
-                s"&& @.detail.accountNumber == '$accountNumber'" +
-                s"&& @.detail.sortCode == '$sortCode'" +
-                s"&& @.detail.correlationId == '${actual.correlationId}'" +
-                s"&& @.detail.riskScore == '${actual.riskScore}'" +
-                s"&& @.detail.reason == '${actual.reason}'" +
-                s"&& @.detail.userAgent == '${testConfiguration.userAgent}'" +
-                ")]"
-            )
-          )
-      )
-    )
 }

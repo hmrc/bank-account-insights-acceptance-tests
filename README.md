@@ -18,11 +18,19 @@ If you don't have postgres installed locally you can run it in docker using the 
 
 Start the dependent services by running the `.start_services.sh` script.
 
+The script enables graph insights for Bank Account Insights and the test-only routes for CIP Risk.
+Restart already-running services to apply these settings.
+
 ### Running specs
 
 Execute the `run_specs.sh` script:
 
 `./run-specs.sh`
+
+The suites cover gateway identifying headers, direct and proxy insights, IPP relationships,
+direct lookup audit events, graph insights and the published OpenAPI schemas.
+Audit tests run a WireMock server on the configured `mock.server.port` (6001 locally);
+Bank Account Insights must have auditing enabled and send its audit events to that port.
 
 ## License
 

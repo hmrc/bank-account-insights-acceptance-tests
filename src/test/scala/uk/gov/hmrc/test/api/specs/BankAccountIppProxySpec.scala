@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,86 +14,97 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
 import play.api.libs.json.Json
 import uk.gov.hmrc.test.api.conf.TestConfiguration
-import uk.gov.hmrc.test.api.helpers.Endpoints
-import uk.gov.hmrc.test.api.models.response.BankAccountIpp.Attribute
-import uk.gov.hmrc.test.api.models.response.BankAccountIpp.BankAccountIppResponse.Implicits._
-import uk.gov.hmrc.test.api.models.response.risklist_response_codes.{ACCOUNT_NOT_ON_WATCH_LIST, ACCOUNT_ON_WATCH_LIST}
 import uk.gov.hmrc.test.api.testdata.AccountRelationships.{RISKY_ACCOUNT_RELATIONSHIPS, UNKNOWN_ACCOUNT_RELATIONSHIPS}
 import uk.gov.hmrc.test.api.testdata.BankAccounts.{RISKY_ACCOUNT, UNKNOWN_ACCOUNT}
 
 class BankAccountIppProxySpec extends BaseSpec {
 
-  val host: String                     = TestConfiguration.url("bank-account-insights-proxy")
-  val checkAccountURL: String          = s"$host/${Endpoints.IPP}"
-  val checkAccountURLWithRoute: String = s"$host/${Endpoints.IPP_WITH_ROUTE}"
+  val checkAccountURL: String          = s"$ippProxyUrl/ipp"
+  val checkAccountURLWithRoute: String = s"$ippProxyUrl/bank-account-insights/ipp"
+  val requestHeaders                   = Seq("User-Agent" -> TestConfiguration.userAgent)
 
-  val expectedRiskyAccountRelationships   = Seq(Json.parse(RISKY_ACCOUNT_RELATIONSHIPS).as[Attribute])
-  val expectedUnknownAccountRelationships = Seq(Json.parse(UNKNOWN_ACCOUNT_RELATIONSHIPS).as[Attribute])
+  val ACCOUNT_ON_WATCH_LIST     = "ACCOUNT_ON_WATCH_LIST"
+  val ACCOUNT_NOT_ON_WATCH_LIST = "ACCOUNT_NOT_ON_WATCH_LIST"
 
-  Feature("Check the ban account IPP API through proxy") {
+  val expectedRiskyAccountRelationships   = Seq(Json.parse(RISKY_ACCOUNT_RELATIONSHIPS))
+  val expectedUnknownAccountRelationships = Seq(Json.parse(UNKNOWN_ACCOUNT_RELATIONSHIPS))
 
-    Scenario("Get IPP and risk information for a bank account on the risk list using ipp route") {
+  Feature("[IPP-1] - Check the bank account IPP API through proxy") {
+
+    Scenario("[IPP.1.1] - Get IPP and risk information for a bank account on the risk list using ipp route") {
       Given("I want to see if we hold any risk and IPP information for a bank account using ipp route")
 
       When("I use the IPP API to see what information we hold")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromIppProxy(checkAccountURL, RISKY_ACCOUNT)
 
       Then("I am given the relevant risk and IPP information")
-      assert(actual.insights.risk.riskScore == 100)
-      assert(actual.insights.risk.reason == ACCOUNT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == expectedRiskyAccountRelationships)
+      validateIppResponse(
+        checkAccountURL,
+        RISKY_ACCOUNT,
+        100,
+        ACCOUNT_ON_WATCH_LIST,
+        expectedRiskyAccountRelationships,
+        requestHeaders *
+      )
     }
 
-    Scenario("Get IPP information for an UNKNOWN bank account which exists in IPP using ipp route") {
+    Scenario("[IPP.1.2] - Get IPP information for an UNKNOWN bank account which exists in IPP using ipp route") {
       Given("I want to see if we hold any risk information for a bank account using ipp route")
 
       When("I want to see if we hold any IPP information for an unknown bank account")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromIppProxy(checkAccountURL, UNKNOWN_ACCOUNT)
 
       Then("I am given the relevant risk and IPP information")
-      assert(actual.insights.risk.riskScore == 0)
-      assert(actual.insights.risk.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == expectedUnknownAccountRelationships)
+      validateIppResponse(
+        checkAccountURL,
+        UNKNOWN_ACCOUNT,
+        0,
+        ACCOUNT_NOT_ON_WATCH_LIST,
+        expectedUnknownAccountRelationships,
+        requestHeaders *
+      )
     }
 
     Scenario(
-      "Get IPP and risk information for a bank account on the risk list using \"bank-account-insights/ipp\" route"
+      "[IPP.1.3] - Get IPP and risk information for a bank account on the risk list using \"bank-account-insights/ipp\" route"
     ) {
       Given(
         "I want to see if we hold any risk and IPP information for a bank account using \"bank-account-insights/ipp\" route"
       )
 
       When("I use the IPP API to see what information we hold")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromIppProxy(checkAccountURLWithRoute, RISKY_ACCOUNT)
 
       Then("I am given the relevant risk and IPP information")
-      assert(actual.insights.risk.riskScore == 100)
-      assert(actual.insights.risk.reason == ACCOUNT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == expectedRiskyAccountRelationships)
+      validateIppResponse(
+        checkAccountURLWithRoute,
+        RISKY_ACCOUNT,
+        100,
+        ACCOUNT_ON_WATCH_LIST,
+        expectedRiskyAccountRelationships,
+        requestHeaders *
+      )
     }
 
     Scenario(
-      "Get IPP information for an UNKNOWN bank account which exists in IPP using \"bank-account-insights/ipp\" route"
+      "[IPP.1.4] - Get IPP information for an UNKNOWN bank account which exists in IPP using \"bank-account-insights/ipp\" route"
     ) {
       Given(
         "I want to see if we hold any risk information for a bank account using \"bank-account-insights/ipp\" route"
       )
 
       When("I want to see if we hold any IPP information for an unknown bank account")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromIppProxy(checkAccountURLWithRoute, UNKNOWN_ACCOUNT)
 
       Then("I am given the relevant risk and IPP information")
-      assert(actual.insights.risk.riskScore == 0)
-      assert(actual.insights.risk.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-      assert(actual.insights.relationships == expectedUnknownAccountRelationships)
+      validateIppResponse(
+        checkAccountURLWithRoute,
+        UNKNOWN_ACCOUNT,
+        0,
+        ACCOUNT_NOT_ON_WATCH_LIST,
+        expectedUnknownAccountRelationships,
+        requestHeaders *
+      )
     }
   }
 }
