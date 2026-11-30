@@ -16,13 +16,12 @@
 
 package uk.gov.hmrc.test.api.testdata
 
-import uk.gov.hmrc.test.api.models.request.InsightsRequest
-
 object BankAccounts {
-  val UNKNOWN_ACCOUNT: InsightsRequest          =
-    InsightsRequest(sortCode = "404784", accountNumber = "70872490")
-  val RISKY_ACCOUNT: InsightsRequest            =
-    InsightsRequest(sortCode = "830828", accountNumber = "31857475")
-  val RISKY_ACCOUNT_NOT_IN_IPP: InsightsRequest =
-    InsightsRequest(sortCode = "393358", accountNumber = "13902323")
+  final case class BankAccount(sortCode: String, accountNumber: String) {
+    def attributeId: String = s"$sortCode-$accountNumber"
+  }
+
+  val UNKNOWN_ACCOUNT: BankAccount          = BankAccount(sortCode = "404784", accountNumber = "70872490")
+  val RISKY_ACCOUNT: BankAccount            = BankAccount(sortCode = "830828", accountNumber = "31857475")
+  val RISKY_ACCOUNT_NOT_IN_IPP: BankAccount = BankAccount(sortCode = "393358", accountNumber = "13902323")
 }

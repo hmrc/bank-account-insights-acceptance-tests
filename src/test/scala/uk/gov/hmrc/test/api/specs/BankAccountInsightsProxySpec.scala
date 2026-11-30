@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,70 +14,33 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
-import uk.gov.hmrc.test.api.conf.TestConfiguration
-import uk.gov.hmrc.test.api.helpers.Endpoints
-import uk.gov.hmrc.test.api.models.response.risklist_response_codes.{ACCOUNT_NOT_ON_WATCH_LIST, ACCOUNT_ON_WATCH_LIST}
 import uk.gov.hmrc.test.api.testdata.BankAccounts.{RISKY_ACCOUNT, UNKNOWN_ACCOUNT}
 
 class BankAccountInsightsProxySpec extends BaseSpec {
-  val host: String                     = TestConfiguration.url("bank-account-insights-proxy")
-  val checkAccountURL: String          = s"$host/${Endpoints.CHECK_INSIGHTS}"
-  val checkAccountURLWithRoute: String = s"$host/${Endpoints.CHECK_INSIGHTS_WITH_ROUTE}"
 
-  Feature("Check the bank account insights API through proxy") {
+  Feature("[BAIP-1] - Check the bank account insights API through proxy") {
+    Seq("check/insights", "bank-account-insights/check/insights").zipWithIndex.foreach { case (route, index) =>
+      Scenario(s"[BAIP.1.${index * 2 + 1}] - Get risk information for a watchlisted bank account using $route") {
+        Given("a bank account that is on the watchlist")
 
-    Scenario("Get risk information for an UNKNOWN bank account using check/insights route") {
-      Given("I want to see if we hold any risk information for a bank account")
+        When(s"I use the proxy $route API")
+        val response = postBankAccountRequest(s"$ippProxyUrl/$route", RISKY_ACCOUNT, gatewayRequestHeaders *)
 
-      When("I use the check insights API to see what information we hold")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromInsightsProxy(checkAccountURL, UNKNOWN_ACCOUNT)
+        Then("the risk score is 100 with reason ACCOUNT_ON_WATCH_LIST")
+        validateBankAccountRiskResponse(response, 100, "ACCOUNT_ON_WATCH_LIST")
+      }
 
-      Then("I am given the relevant risk information")
-      assert(actual.riskScore == 0)
-      assert(actual.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-    }
+      Scenario(s"[BAIP.1.${index * 2 + 2}] - Get risk information for an unknown bank account using $route") {
+        Given("a bank account that is not on the watchlist")
 
-    Scenario("Get risk information for a bank account on the risk list using \"check/insights\" route") {
-      Given("I want to see if we hold any risk information for a bank account")
+        When(s"I use the proxy $route API")
+        val response = postBankAccountRequest(s"$ippProxyUrl/$route", UNKNOWN_ACCOUNT, gatewayRequestHeaders *)
 
-      When("I use the check insights API to see what information we hold")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromInsightsProxy(checkAccountURL, RISKY_ACCOUNT)
-
-      Then("I am given the relevant risk information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
-    }
-
-    Scenario(
-      "Get risk information for an UNKNOWN bank account using \"bank-account-insights/check/insights\" route"
-    ) {
-      Given("I want to see if we hold any risk information for a bank account")
-
-      When("I use the check insights API to see what information we hold")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromInsightsProxy(checkAccountURL, UNKNOWN_ACCOUNT)
-
-      Then("I am given the relevant risk information")
-      assert(actual.riskScore == 0)
-      assert(actual.reason == ACCOUNT_NOT_ON_WATCH_LIST)
-    }
-
-    Scenario(
-      "Get risk information for a bank account on the risk list using \"bank-account-insights/check/insights\" route"
-    ) {
-      Given("I want to see if we hold any risk information for a bank account")
-
-      When("I use the check insights API to see what information we hold")
-      val actual =
-        bankAccountCheckHelper.parseValidBankAccountCheckResponseFromInsightsProxy(checkAccountURL, RISKY_ACCOUNT)
-
-      Then("I am given the relevant risk information")
-      assert(actual.riskScore == 100)
-      assert(actual.reason == ACCOUNT_ON_WATCH_LIST)
+        Then("the risk score is 0 with reason ACCOUNT_NOT_ON_WATCH_LIST")
+        validateBankAccountRiskResponse(response, 0, "ACCOUNT_NOT_ON_WATCH_LIST")
+      }
     }
   }
 }

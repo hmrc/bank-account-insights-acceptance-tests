@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2025 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.models
+package uk.gov.hmrc.api.utils
 
-case class Token(value: String) extends AnyVal
+import org.slf4j.{Logger, LoggerFactory}
+
+trait Logging {
+  val logger: Logger = LoggerFactory.getLogger(getClass)
+}

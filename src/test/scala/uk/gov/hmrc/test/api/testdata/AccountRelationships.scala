@@ -26,7 +26,7 @@ object AccountRelationships {
       |          {
       |            "value": "AB1324578721",
       |            "numOfOccurrences": 4,
-      |            "lastSeen": "2023-01-10T12:35:00.830"
+      |            "lastSeen": "2023-01-10T12:35:00.830Z"
       |          }
       |        ]
       |      }
@@ -41,7 +41,7 @@ object AccountRelationships {
       |          {
       |            "value": "AB1324578722",
       |            "numOfOccurrences": 3,
-      |            "lastSeen": "2023-01-10T12:35:00.404"
+      |            "lastSeen": "2023-01-10T12:35:00.404Z"
       |          }
       |        ]
       |      }

@@ -1,0 +1,25 @@
+meta {
+  name: check insights
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://localhost:9907/bank-account-insights/check/insights
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Basic ZW1haWwtaW5zaWdodHM6bG9jYWwtdGVzdC10b2tlbg==
+  X-Correlation-ID: test
+}
+
+body:json {
+  {
+      "sortCode": "526826",
+      "accountNumber": "86777452",
+      "includeGraphInsights": true
+  }
+}

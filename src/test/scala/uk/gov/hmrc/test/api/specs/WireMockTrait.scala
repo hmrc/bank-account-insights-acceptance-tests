@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 HM Revenue & Customs
+ * Copyright 2026 HM Revenue & Customs
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,63 +14,69 @@
  * limitations under the License.
  */
 
-package uk.gov.hmrc.test.api.specs
+package uk.gov.hmrc.api.specs
 
 import com.github.tomakehurst.wiremock.WireMockServer
-import com.github.tomakehurst.wiremock.client.WireMock
-import com.github.tomakehurst.wiremock.client.WireMock._
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration._
-import com.typesafe.config.{Config, ConfigFactory}
-import org.scalatest.concurrent.Eventually.eventually
-import org.scalatest.concurrent.Futures.timeout
-import org.scalatest.time.{Millis, Span}
+import com.github.tomakehurst.wiremock.client.WireMock.*
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig
+import com.typesafe.config.ConfigFactory
 import org.scalatest.{BeforeAndAfterAll, BeforeAndAfterEach, Suite}
+import org.scalatest.concurrent.Eventually
+import org.scalatest.time.{Seconds, Span}
+import play.api.libs.json.{JsObject, JsValue, Json}
+import uk.gov.hmrc.test.api.conf.TestConfiguration
+import uk.gov.hmrc.test.api.testdata.BankAccounts.BankAccount
 
-import scala.concurrent.duration.FiniteDuration
-
-trait WireMockTrait extends BeforeAndAfterEach with BeforeAndAfterAll {
-
+trait WireMockTrait extends BeforeAndAfterAll with BeforeAndAfterEach with Eventually {
   this: Suite =>
 
-  val wireMockServerConfig: Config = ConfigFactory.load()
-  private val wireMockServerPort   = wireMockServerConfig.getInt("mock.server.port")
-  lazy val wireMockServer          = new WireMockServer(wireMockConfig().port(wireMockServerPort))
+  private lazy val wireMockServer = new WireMockServer(
+    wireMockConfig().port(ConfigFactory.load().getInt("mock.server.port"))
+  )
 
   override def beforeAll(): Unit = {
     super.beforeAll()
     wireMockServer.start()
-    WireMock.configureFor("127.0.0.1", wireMockServerPort)
   }
 
   override def beforeEach(): Unit = {
-
-    stubFor(
-      post("/write/audit")
-        .willReturn(
-          aResponse()
-            .withStatus(200)
-        )
-    )
-
-    stubFor(
-      post("/write/audit/merged")
-        .willReturn(
-          aResponse()
-            .withStatus(200)
-        )
-    )
-  }
-
-  override def afterEach(): Unit =
+    super.beforeEach()
     wireMockServer.resetAll()
-
-  override def afterAll(): Unit = {
-    wireMockServer.stop()
-    super.afterAll()
+    wireMockServer.stubFor(post(urlEqualTo("/write/audit")).willReturn(aResponse().withStatus(200)))
+    wireMockServer.stubFor(post(urlEqualTo("/write/audit/merged")).willReturn(aResponse().withStatus(200)))
   }
 
-  def delayedFunction[T](duration: FiniteDuration)(f: => T): T =
-    eventually(timeout(Span(duration.toMillis, Millis))) {
-      f
+  override def afterAll(): Unit =
+    try wireMockServer.stop()
+    finally super.afterAll()
+
+  def verifyInsightsAudit(actual: JsValue, bankAccount: BankAccount): Unit =
+    verifyLookupAudit(
+      bankAccount,
+      Json.obj(
+        "correlationId" -> (actual \ "correlationId").as[String],
+        "riskScore"     -> (actual \ "riskScore").as[Int],
+        "reason"        -> (actual \ "reason").as[String]
+      )
+    )
+
+  def verifyIppAudit(actual: JsValue, bankAccount: BankAccount): Unit =
+    verifyLookupAudit(bankAccount, Json.obj("insights" -> (actual \ "insights").as[JsValue]))
+
+  private def verifyLookupAudit(bankAccount: BankAccount, insights: JsObject): Unit = {
+    val detail = Json.obj(
+      "sortCode"      -> bankAccount.sortCode,
+      "accountNumber" -> bankAccount.accountNumber,
+      "userAgent"     -> TestConfiguration.userAgent
+    ) ++ insights
+
+    eventually(timeout(Span(5, Seconds))) {
+      wireMockServer.verify(
+        postRequestedFor(urlEqualTo("/write/audit"))
+          .withRequestBody(matchingJsonPath("$.auditSource", equalTo(TestConfiguration.expectedServiceName)))
+          .withRequestBody(matchingJsonPath("$.auditType", equalTo("BankAccountInsightsLookup")))
+          .withRequestBody(matchingJsonPath("$.detail", equalToJson(Json.stringify(detail), false, true)))
+      )
     }
+  }
 }
